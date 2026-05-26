@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Emotion Mirror</title>
+    <!-- Chart.js for live timeline plotting -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- jsPDF for client-side PDF generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        :root {
+            --primary: #1e3a8a;
+            --bg-gradient: linear-gradient(135deg, #f3f4f6 0%, #e5e7eb 100%);
+            --panel-bg: rgba(255, 255, 255, 0.9);
+        }
+
+        /* Dynamic background themes based on detected emotion */
+        body.theme-neutral { --bg-gradient: linear-gradient(135deg, #f3f4f6 0%, #e5e7eb 100%); }
+        body.theme-happy { --bg-gradient: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%); }
+        body.theme-excited { --bg-gradient: linear-gradient(135deg, #fce7f3 0%, #fbcfe8 100%); }
+        body.theme-serene { --bg-gradient: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%); }
+        body.theme-sad { --bg-gradient: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%); }
+        body.theme-angry { --bg-gradient: linear-gradient(135deg, #fee2e2 0%, #fecaca 100%); }
+        body.theme-scared { --bg-gradient: linear-gradient(135deg, #ede9fe 0%, #ddd6fe 100%); }
+
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background: var(--bg-gradient);
+            margin: 0;
+            padding: 20px;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: background 0.8s ease;
+            color: #1f2937;
+        }
+
+        .container {
+            max-width: 1100px;
+            width: 100%;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-top: 20px;
+        }
+
+        @media (max-width: 768px) {
+            .container { grid-template-columns: 1fr; }
+        }
+
+        .panel {
+            background: var(--panel-bg);
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            backdrop-filter: blur(10px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 320px;
+        }
+
+        .header-panel {
+            grid-column: 1 / -1;
+            background: #1e3a8a;
+            color: white;
+            padding: 15px 30px;
+            border-radius: 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.15);
+        }
+
+        .game-bar {
+            grid-column: 1 / -1;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 16px;
+            padding: 15px 25px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            border-left: 6px solid #3b82f6; /* Left border alignment for LTR */
+        }
+
+        .game-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: bold;
+        }
+
+        .progress-container {
+            width: 100%;
+            height: 8px;
+            background: #e5e7eb;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .progress-bar {
+            height: 100%;
+            width: 0%;
+            background: #10b981;
+            transition: width 0.1s linear;
+        }
+
+        video {
+            width: 100%;
+            max-height: 360px;
+            border-radius: 12px;
+            object-fit: cover;
+            transform: scaleX(-1);
+            border: 3px solid #fff;
+        }
+
+        .emoji-display {
+            font-size: 8rem;
+            margin: 10px 0;
+            transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .emoji-active { transform: scale(1.2); }
+
+        .emotion-text {
+            font-size: 1.8rem;
+            font-weight: bold;
+            color: #1e3a8a;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            margin-top: 20px;
+            grid-column: 1 / -1;
+            justify-content: center;
+        }
+
+        button {
+            padding: 12px 28px;
+            font-size: 1rem;
+            font-weight: bold;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-start { background: #10b981; color: white; }
+        .btn-start:hover { background: #059669; }
+        .btn-stop { background: #ef4444; color: white; }
+        .btn-stop:hover { background: #dc2626; }
+        button:disabled { background: #9ca3af; cursor: not-allowed; }
+
+        .chart-container {
+            width: 100%;
+            height: 220px;
+            margin-top: 15px;
+        }
+
+        /* Session Summary Modal */
+        .modal {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.6);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            backdrop-filter: blur(5px);
+        }
+
+        .modal-content {
+            background: white;
+            padding: 30px;
+            border-radius: 16px;
+            max-width: 500px;
+            width: 90%;
+            text-align: center;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+            animation: slideIn 0.3s ease-out;
+            direction: ltr; /* English Left-To-Right */
+        }
+
+        @keyframes slideIn {
+            from { transform: translateY(-30px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        .archetype-emoji { font-size: 5rem; margin: 15px 0; }
+        .stats-list {
+            margin: 20px 0;
+            text-align: left;
+            max-height: 180px;
+            overflow-y: auto;
+            padding-right: 10px;
+        }
+
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid #f3f4f6;
+        }
+
+        #capture-canvas { display: none; }
+    </style>
+</head>
+<body class="theme-neutral">
+
+    <div class="header-panel" style="max-width: 1100px; width: 100%;">
+        <h2 style="margin:0;">🎭 AI Emotion Mirror</h2>
+        <div id="game-score" style="font-size: 1.3rem; font-weight: bold;">Score: 0</div>
+    </div>
+
+    <div class="container">
+        <!-- Interactive Game Panel -->
+        <div class="game-bar">
+            <div class="game-header">
+                <span>🎯 Mimic Challenge:</span>
+            </div>
+            <div id="game-instruction" style="font-size: 1.1rem; color: #1e3a8a;">Click "Start Camera" to begin your challenge!</div>
+            <div class="progress-container">
+                <div id="game-progress" class="progress-bar"></div>
+            </div>
+        </div>
+
+        <!-- Live Camera Viewport -->
+        <div class="panel">
+            <video id="webcam" autoplay playsinline muted></video>
+            <canvas id="capture-canvas"></canvas>
+        </div>
+
+        <!-- Real-Time Metrics -->
+        <div class="panel">
+            <div id="emoji-display" class="emoji-display">😐</div>
+            <div id="emotion-text" class="emotion-text">Camera Standby</div>
+            
+            <div style="width: 100%; border-top: 1px solid #e5e7eb; margin-top: 20px; padding-top: 15px;">
+                <h4 style="margin: 0 0 10px 0; text-align: left;">Live Mood Timeline:</h4>
+                <div class="chart-container">
+                    <canvas id="emotion-chart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Control Group -->
+        <div class="btn-group">
+            <button id="start-btn" class="btn-start">Start Camera 🎥</button>
+            <button id="stop-btn" class="btn-stop" disabled>Stop & Summarize ⏱️</button>
+        </div>
+    </div>
+
+    <!-- Session Diagnostics Modal -->
+    <div id="summary-modal" class="modal">
+        <div class="modal-content">
+            <h2 id="summary-title" style="color: #1e3a8a; margin-top: 0;">Your Analysis</h2>
+            <div id="summary-archetype-emoji" class="archetype-emoji">🌟</div>
+            <p id="summary-description" style="font-size: 1.1rem; line-height: 1.5; color: #4b5563;"></p>
+            
+            <h3 style="text-align: left; border-bottom: 2px solid #f3f4f6; padding-bottom: 8px;">Session Statistics:</h3>
+            <div id="summary-stats-list" class="stats-list"></div>
+
+            <div style="display: flex; gap: 10px; justify-content: center; margin-top: 25px;">
+                <button id="download-pdf-btn" style="background: #10b981; color: white;">Download PDF 📥</button>
+                <button id="close-modal-btn" style="background: #e5e7eb; color: #1f2937;">Close ❌</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Core App Logic -->
+    <script src="app.js"></script>
+</body>
+</html>
